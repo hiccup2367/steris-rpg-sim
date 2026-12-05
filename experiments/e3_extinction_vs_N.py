@@ -80,11 +80,14 @@ def _gil_chunk(args):
     return gillespie.ensemble(n0, K, n, seed=seed)
 
 
-def gil_parallel(n0, K, n_runs, seed, procs):
+def gil_parallel(n0, K, n_runs, seed, procs, n_chunks=2):
+    """Gillespie ensemble split into a FIXED number of seeded chunks, so the
+    result does not depend on how many processes run it. The published data
+    used n_chunks = 2."""
     from multiprocessing import get_context
-    k = max(1, procs)
+    k = n_chunks
     parts = [n_runs // k + (1 if i < n_runs % k else 0) for i in range(k)]
-    with get_context("fork").Pool(k) as pool:
+    with get_context("fork").Pool(max(1, min(procs, k))) as pool:
         outs = pool.map(_gil_chunk, [(n0, K, n, seed * 100 + i) for i, n in enumerate(parts)])
     return {key: np.concatenate([o[key] for o in outs]) for key in outs[0]}
 

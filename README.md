@@ -1,5 +1,7 @@
 # steric-rps-gas
 
+[![tests](https://github.com/hiccup2367/steris-rpg-sim/actions/workflows/tests.yml/badge.svg)](https://github.com/hiccup2367/steris-rpg-sim/actions/workflows/tests.yml)
+
 A reactive hard-disk gas of rock, paper and scissors particles in which each species has its own steric requirement. Rock might convert scissors only on a head-on hit, while paper converts rock on any contact. The question this code was built to answer:
 
 > If each species needs a different attack angle, what happens to the conserved quantity and to extinction times at finite N?
@@ -21,17 +23,17 @@ There is also an interactive browser version of the same simulator in `web/index
 | `rpsgas/theory.py` | Steric factors (site and impact rules, with activation energies), Enskog collision rates, rate equations, fixed point, the conserved quantity, and an orbit-averaged Fokker-Planck theory of extinction times. |
 | `rpsgas/analysis.py` | Measured rates and steric factors, bootstrap and Wilson intervals, parallel ensembles, decorrelation controls. |
 | `experiments/` | One script per figure. Each writes raw numbers to `results/data/` and a figure to `results/figures/`. |
-| `tests/` | 18 tests: theory identities, conservation laws, no-overlap checks, collision rate against Enskog, steric factors against theory. |
+| `tests/` | 20 tests: theory identities, conservation laws, no-overlap checks, collision rate against Enskog, steric factors against theory, and bit-for-bit reproducibility from a seed. |
 | `docs/THEORY.md` | Derivations for every formula the code compares against, and the known gaps. |
 | `web/index.html` | Self-contained interactive simulator (same algorithm, in JavaScript) plus a results page. |
 
 ## Install and run
 
 ```bash
-git clone https://github.com/hiccup2367/steric-rps-gas.git
-cd steric-rps-gas
+git clone https://github.com/hiccup2367/steris-rpg-sim.git
+cd steris-rpg-sim
 pip install -e ".[test]"
-pytest                       # about 10 s
+pytest                       # 20 tests, about 10 s
 ```
 
 A minimal run:
@@ -52,7 +54,11 @@ print(out["counts"][-1], out["winner"], out["t_first_extinction"])
 print(analysis.measured_rates(out, cfg, gas.time))
 ```
 
-To reproduce every figure: `experiments/run_all.sh` (several hours on two cores) or `experiments/run_all.sh --quick` (minutes, small ensembles).
+To reproduce every figure: `experiments/run_all.sh` (several hours on two cores). `experiments/run_all.sh --quick` runs every script with small ensembles in about two minutes and writes to `results/quick/`, so it never touches the published results. CI runs the tests and the quick pipeline on Python 3.10 to 3.12.
+
+## Reproducibility
+
+Every ensemble is seeded in the experiment scripts, and a test checks that the same seed gives bit-identical trajectories. Gas ensembles are seeded per run, and Gillespie ensembles are split into a fixed number of seeded chunks, so results do not depend on how many cores run them. `results/ENVIRONMENT.md` lists the library versions used for the published numbers, and `results/data/README.md` documents every field in the raw data files.
 
 For the browser simulator, open `web/index.html` directly. It needs no server.
 

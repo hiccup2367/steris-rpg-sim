@@ -78,3 +78,20 @@ def test_shuffle_controls_conserve():
         assert g.kinetic_energy() == pytest.approx(e0, rel=1e-10)
         assert np.allclose(g.momentum(), 0, atol=1e-9)
         assert g.min_pair_distance() > 1 - 1e-9
+
+
+def test_same_seed_is_bit_identical():
+    import math
+    cfg = dict(N=200, packing=0.1, seed=42, equilibrate=5.0,
+               half_angle=(math.pi / 6, math.pi, math.pi / 2), rotation="diffusive", Dr=0.1)
+    a = Gas(GasConfig(**cfg)).run(50, sample_dt=1.0)
+    b = Gas(GasConfig(**cfg)).run(50, sample_dt=1.0)
+    assert np.array_equal(a["counts"], b["counts"])
+    assert a["collisions"] == b["collisions"]
+
+
+def test_gillespie_same_seed_is_identical():
+    K = np.array([1 / 6, 1.0, 0.5])
+    a = gillespie.ensemble(np.array([30, 10, 60]), K, 20, seed=3)
+    b = gillespie.ensemble(np.array([30, 10, 60]), K, 20, seed=3)
+    assert np.array_equal(a["t_first_extinction"], b["t_first_extinction"])

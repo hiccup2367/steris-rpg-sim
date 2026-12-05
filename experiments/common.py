@@ -16,8 +16,10 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-DATA = os.path.join(ROOT, "results", "data")
-FIGS = os.path.join(ROOT, "results", "figures")
+# --quick runs are smoke tests: keep them away from the published results
+_OUT = os.path.join(ROOT, "results", "quick") if "--quick" in sys.argv else os.path.join(ROOT, "results")
+DATA = os.path.join(_OUT, "data")
+FIGS = os.path.join(_OUT, "figures")
 os.makedirs(DATA, exist_ok=True)
 os.makedirs(FIGS, exist_ok=True)
 
