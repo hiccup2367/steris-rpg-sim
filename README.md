@@ -8,7 +8,7 @@ Short answer, with details and figures below:
 
 1. The conserved quantity changes. Mean-field dynamics conserve H = Σ x*ᵢ ln(xᵢ / x*ᵢ), where x*ᵢ is proportional to the steric factor of species i's prey. The old ln(rps) is no longer conserved. It swings every cycle, and long-time averages move from (1/3, 1/3, 1/3) to x*.
 2. At finite N, extinction is still noise-driven with T₁ ∝ N in the well-mixed limit. The species with the strictest steric rule ends up as the survivor. That is the known "law of the weakest" (Berr et al. 2009), here produced by collision geometry.
-3. The real gas is not well mixed in ways that matter. It outlives the well-mixed prediction by a factor that grows with N. Correlations between species and speed are a large part of why. In dense gases the steric factors themselves get renormalised when sites rotate slowly.
+3. The hard-disk gas is where the steric asymmetry matters most. With symmetric sterics the gas outlives the well-mixed prediction by a factor that grows quickly with N (it hits the 10-times cap by N = 800). With rock restricted to head-on hits, the gas stays close to the well-mixed prediction up to N = 800 and loses a species more than 16 times sooner than the symmetric gas. Species-speed correlations are a large part of the symmetric gas's extra stability. In dense gases the steric factors themselves get renormalised when sites rotate slowly.
 
 There is also an interactive browser version of the same simulator in `web/index.html`.
 
@@ -78,7 +78,13 @@ A gas trajectory with N = 4000 tracks the rate equations through more than a ful
 
 ### Extinction times and who survives (Figure 3)
 
-RESULTS_E3_PLACEHOLDER
+In the well-mixed model T₁ is proportional to N, as expected for noise-driven extinction (panel a). Measured in collisions per particle, T₁/N is about 0.58 for symmetric sterics and about 0.43 for the asymmetric case started at x*. Starting at equal thirds gives about 0.14 for N ≥ 200: equal thirds is far from x*, so the deterministic orbit through it already passes within about 1% of the paper edge. The orbit-averaged Fokker-Planck theory has no fitted parameters and converges onto these values at large N (0.575 and 0.431 at N = 12,800). It runs low at small N, where the discreteness cutoff matters.
+
+The species with the strictest steric rule wins (panel b). Rock, which must hit head-on, is the sole survivor in 95.5% of well-mixed runs at N = 50 and in at least 99.5% from N = 200 on. The hard-disk gas agrees. This is the zero-one "law of the weakest" of Berr et al. (2009). The geometry only decides which species counts as weakest.
+
+The gas does not behave like the well-mixed model once N is large (panel c). With symmetric sterics at φ = 0.10, the gas matches well-mixed up to N = 200. At N = 400 its mean T₁ is at least 4.4 times longer, and at N = 800 and 1600 it reaches the cap of 10 times longer: 98% and 100% of runs still had all three species when they were stopped, so the true ratio is larger. The dilute series (φ = 5/N) departs even sooner. With the asymmetric sterics the same gas stays within about 25% of the well-mixed prediction all the way to N = 800, and only starts to pull away at N = 1600. So at finite N, asymmetric steric requirements make the gas lose a species far sooner. At N = 800 the asymmetric gas loses a species at T₁ ≈ 0.35 N, while the symmetric gas lasts more than 5.7 N, a factor above 16.
+
+A gas whose positions and velocities are re-randomised once per collision time (dotted) goes extinct faster than well-mixed at φ = 0.10. In a dense gas, re-randomising every cage makes conversions bunch up, so this control is not a stand-in for the well-mixed model at that density. Figure 4 uses the dilute gas for that reason.
 
 ![extinction](results/figures/fig3_extinction_vs_N.png)
 
@@ -99,7 +105,8 @@ The effective rate constant K_eff = (N − 1) × conversions / ∫ n_attacker n_
 
 ## Known limitations and open problems
 
-- The orbit-averaged Fokker-Planck theory gets the drift of H exactly and the T₁ ∝ N scaling, but its large-N prefactor is low: 0.51 against a measured 0.56 for symmetric sterics, and 0.25 against 0.44 for the asymmetric case started at x*. The missing time is in the boundary layer, where a species is down to a few particles. A matched discrete boundary-layer treatment is the natural fix.
+- The orbit-averaged Fokker-Planck theory is accurate at large N but runs low at small N (0.41 against 0.54 for symmetric sterics at N = 50), because the diffusion approximation fails once a species is down to a few particles. A matched discrete boundary-layer treatment is the natural fix. The theory also needs a fine orbit table to converge (see docs/THEORY.md, section 7).
+- Why asymmetric sterics suppress the gas's long-lived coexistence is not yet explained. The species-speed feedback is one candidate. The rarity of paper at x* (10%) is another, since it keeps the system close to an edge where extinction is fast.
 - Fixed-density gas runs at large N are capped at 10 times the well-mixed mean T₁, and censored runs enter the mean at the cap. Where the figure reports censoring, the plotted ratio is a lower bound.
 - The species-speed mechanism is identified by controls, not yet by theory. A two-temperature (or species-resolved Enskog) kinetic theory is the obvious place to start.
 - Disks are smooth, so collisions never change spin. Rough disks would couple rotation to translation, which matters for the frozen and slow-rotation results.

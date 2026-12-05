@@ -90,9 +90,19 @@ Treating extinction as the first time H reaches the level H_c whose orbit dips t
 
 Since μ and B are both proportional to 1/N, 2μ/B does not depend on N, and T = N · F(H_c(N), H_0). The N-dependence beyond the linear factor comes only through the cutoff, which moves like ln N. So the theory predicts T₁ ∝ N up to a slowly converging prefactor.
 
-### What this gets right and where it falls short
+### How well it works
 
-The scaling is right: well-mixed T₁/N is flat from N = 50 to 12,800 (Figure 3a). The prefactor is not. For N → ∞ the theory converges to T₁/N = 0.51 (symmetric) and 0.25 (asymmetric, from x*), while Gillespie gives about 0.56 and 0.44. Since the drift is verified independently, the missing time must come from the boundary layer, where one species is down to a few particles and the diffusion approximation fails. Matching a discrete boundary-layer solution onto the orbit-averaged diffusion is the obvious next step, and the asymmetric case (where x*_P = 0.1 keeps paper close to the edge) is the harder test.
+The orbit table needs enough levels on both sides: near the fixed point, where H ~ −λ², and near the edge of the simplex. `orbit_table` spaces half its levels logarithmically in each region. With 240 levels and gap_min = 10⁻¹² the large-N prefactor is converged to better than 0.5% (doubling the levels changes it by less than that, and so does going down to gap_min = 10⁻¹⁶). Coarser tables bias it low, by up to 40% for the asymmetric case, so use the defaults in `experiments/e3_extinction_vs_N.py` for anything quantitative.
+
+At that resolution the theory has no fitted parameters and converges onto the exact well-mixed simulations:
+
+| case | theory T₁/N at N = 3200 | Gillespie | theory at N = 12,800 | Gillespie |
+|---|---|---|---|---|
+| symmetric | 0.569 | 0.567 | 0.575 | 0.590 |
+| asymmetric, start at x* | 0.419 | 0.433 | 0.431 | 0.415 |
+| asymmetric, start at equal thirds | 0.119 | 0.138 | 0.132 | 0.147 |
+
+At small N it runs low (0.41 against 0.54 for symmetric sterics at N = 50). The gap comes from the discreteness cutoff: near the boundary a species is down to a few particles and the diffusion approximation does not hold. The gap closes like 1/ln N, which is why it matters most for the asymmetric start at equal thirds, whose deterministic orbit already passes within about 1% of the paper edge. A matched discrete boundary layer would fix the small-N end.
 
 ## 8. Effects beyond mean field that the gas shows
 

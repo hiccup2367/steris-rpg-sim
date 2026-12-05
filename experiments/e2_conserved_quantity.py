@@ -20,7 +20,7 @@ from rpsgas import Gas, GasConfig, analysis, gillespie, theory
 
 def mean_path(K, H0, N, t, table=None):
     """Deterministic mean path of H under the Ito drift: t(H) = N int dH/|mu|."""
-    tab = table or theory.orbit_table(K, n_levels=60, gap_min=1e-10)
+    tab = table or theory.orbit_table(K, n_levels=120, gap_min=1e-10)
     Hg = np.linspace(min(H0, 0.0), tab["H"].min(), 4000)
     mu = np.interp(Hg, tab["H"], tab["mu"])
     tt = np.concatenate([[0.0], np.cumsum(N * np.diff(-Hg) * 0.5 * (1 / -mu[1:] + 1 / -mu[:-1]))])
@@ -78,7 +78,7 @@ def main():
             full[: min(len(h), len(tg))] = h[: len(tg)]
             Hs.append(full)
     Hs = np.array(Hs)
-    tab = theory.orbit_table(K, n_levels=50, gap_min=1e-8)
+    tab = theory.orbit_table(K, n_levels=120, gap_min=1e-10)
     Hth = mean_path(K, theory.H(n02 / N2, K), N2, tg)
     def alive_mean(Harr):
         fin = np.isfinite(Harr)

@@ -266,8 +266,13 @@ def orbit_table(K, n_levels=60, gap_min=1e-7):
     K = np.asarray(K, float)
     xs = fixed_point(K)
     vert = np.array([1.0, 0.0, 0.0])
-    # distance from vertex along ray, log spaced from near x* to near edge
-    gaps = np.logspace(np.log10(0.98), np.log10(gap_min), n_levels)
+    # Orbit labels: lam = fraction of the way from x* to the vertex. Half the
+    # levels are log-spaced near the fixed point (small lam, where H ~ -lam^2),
+    # half log-spaced in the gap 1 - lam near the edge of the simplex.
+    h = n_levels // 2
+    lam_in = np.logspace(-3, np.log10(0.5), h, endpoint=False)
+    gap_out = np.logspace(np.log10(0.5), np.log10(gap_min), n_levels - h)
+    gaps = np.concatenate([1 - lam_in, gap_out])
     rows = []
     for g in gaps:
         x = xs + (1 - g) * (vert - xs)

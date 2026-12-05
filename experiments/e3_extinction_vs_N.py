@@ -49,16 +49,54 @@ def proto_N(proto, q):
 def n_gas_runs(N, proto, q):
     if q:
         return 16
-    table = {50: 400, 100: 400, 200: 300, 400: 200, 800: 150, 1600: 100}
+    table = {50: 400, 100: 400, 200: 300, 400: 200, 800: 100, 1600: 50}
     n = table[N]
     return n if proto == "fixed_density" else max(80, n // 2)
+
+
+CACHE = None
+
+
+def cached(name, fn):
+    """Cache finished ensembles so an interrupted run resumes where it stopped."""
+    import os, pickle
+    from common import DATA
+    global CACHE
+    if CACHE is None:
+        CACHE = os.path.join(DATA, "cache_e3")
+        os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, name.replace("/", "_") + ".pkl")
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return pickle.load(f)
+    out = fn()
+    with open(path, "wb") as f:
+        pickle.dump(out, f)
+    return out
+
+
+def _gil_chunk(args):
+    n0, K, n, seed = args
+    return gillespie.ensemble(n0, K, n, seed=seed)
+
+
+def gil_parallel(n0, K, n_runs, seed, procs):
+    from multiprocessing import get_context
+    k = max(1, procs)
+    parts = [n_runs // k + (1 if i < n_runs % k else 0) for i in range(k)]
+    with get_context("fork").Pool(k) as pool:
+        outs = pool.map(_gil_chunk, [(n0, K, n, seed * 100 + i) for i, n in enumerate(parts)])
+    return {key: np.concatenate([o[key] for o in outs]) for key in outs[0]}
 
 
 def main():
     a = parse(__doc__) if "--plot-only" not in sys.argv else None
     q = a.quick
     N_gil = [50, 100, 200, 400, 800] if q else [50, 100, 200, 400, 800, 1600, 3200, 6400, 12800]
-    n_gil_runs = 200 if q else 2000
+    def n_gil_runs(N):
+        if q:
+            return 200
+        return 2000 if N <= 1600 else {3200: 800, 6400: 300, 12800: 120}[N]
 
     cases = {"symmetric": SYM_ANGLES, "asymmetric": ASYM_ANGLES}
     out = {}
@@ -66,7 +104,7 @@ def main():
         sigma = theory.steric_factors("site", ang)
         Kn = sigma                      # time unit: 1/(z(N-1))
         xs = theory.fixed_point(Kn)
-        tab = theory.orbit_table(Kn, n_levels=60, gap_min=1e-10)
+        tab = theory.orbit_table(Kn, n_levels=240, gap_min=1e-12)   # converged, see docs
         starts = ("fixed_point",) if cname == "symmetric" else ("fixed_point", "equal")
         for start in starts:
             key = f"{cname}/{start}"
@@ -77,16 +115,16 @@ def main():
                 row = dict(N=N, n0=n0)
                 # ---- Gillespie
                 with Timer():
-                    e = gillespie.ensemble(n0, Kn, n_gil_runs, seed=1000 + N)
+                    e = cached(f"gil_{key}_{N}", lambda: gil_parallel(n0, Kn, n_gil_runs(N), 1000 + N, a.procs))
                 row["gil_T1"] = analysis.bootstrap_mean_ci(e["t_first_extinction"])
                 row["gil_Tfix"] = analysis.bootstrap_mean_ci(e["t_fixation"])
                 row["gil_win"] = np.bincount(e["winner"], minlength=3).tolist()
-                row["gil_n"] = n_gil_runs
+                row["gil_n"] = n_gil_runs(N)
                 # ---- theory
                 try:
-                    row["theory_T1"] = theory.extinction_time_theory(Kn, N, n0 / N, tab)
-                    row["theory_T1_c03"] = theory.extinction_time_theory(Kn, N, n0 / N, tab, c_cut=0.3)
-                    row["theory_T1_c3"] = theory.extinction_time_theory(Kn, N, n0 / N, tab, c_cut=3.0)
+                    row["theory_T1"] = theory.extinction_time_theory(Kn, N, n0 / N, tab, n_grid=8000)
+                    row["theory_T1_c03"] = theory.extinction_time_theory(Kn, N, n0 / N, tab, c_cut=0.3, n_grid=8000)
+                    row["theory_T1_c3"] = theory.extinction_time_theory(Kn, N, n0 / N, tab, c_cut=3.0, n_grid=8000)
                 except ValueError:
                     row["theory_T1"] = row["theory_T1_c03"] = row["theory_T1_c3"] = np.nan
                 # ---- gas, both protocols
@@ -101,9 +139,9 @@ def main():
                     cap = (20 if proto == "dilute" else 10) * row["gil_T1"][0]
                     nr = n_gas_runs(N, proto, q)
                     with Timer():
-                        res = analysis.gas_ensemble(cfg, range(nr), cap / unit,
-                                                    stop="fixation", processes=a.procs,
-                                                    shuffle=("both", 1.0 / unit) if proto == "shuffled" else None)
+                        res = cached(f"gas_{proto}_{key}_{N}_{nr}", lambda: analysis.gas_ensemble(
+                            cfg, range(nr), cap / unit, stop="fixation", processes=a.procs,
+                            shuffle=("both", 1.0 / unit) if proto == "shuffled" else None))
                     T1 = np.array([r["t_first_extinction"] for r in res]) * unit
                     Tf = np.array([r["t_fixation"] for r in res]) * unit
                     w = np.array([r["winner"] for r in res])
@@ -158,12 +196,12 @@ def plot(out):
         th = np.array([r["theory_T1"] for r in rows])
         ax.plot(N, th / N, ":", color=col, lw=1.4)
     ax.set_xscale("log")
-    ax.set_ylim(bottom=0)
+    ax.set_ylim(0, 0.95)
     ax.set_xlabel("number of particles  N")
     ax.set_ylabel("$T_1/N$   (collisions per particle, divided by N)")
     ax.set_title("(a) Well-mixed limit: $T_1 \\propto N$")
-    ax.legend(fontsize=7.5, loc="lower right", title="solid: well-mixed (Gillespie, 2000 runs)\ndotted: orbit-averaged theory",
-              title_fontsize=7)
+    ax.legend(fontsize=7, loc="upper left", ncol=2, handlelength=1.4, columnspacing=1.0,
+              title="solid: well-mixed (Gillespie), dotted: orbit-averaged theory", title_fontsize=7)
     # (b) survival probabilities, asymmetric
     ax = axs[1]
     for start, ls, m in (("fixed_point", "-", "o"), ("equal", "--", "^")):
@@ -212,8 +250,8 @@ def plot(out):
     ax.set_xlabel("number of particles  N")
     ax.set_ylabel("$T_1$(gas) / $T_1$(well-mixed)")
     ax.set_title("(c) Gas relative to well-mixed")
-    ax.legend(fontsize=7.5, loc="upper left",
-              title="solid: $\\phi$ = 0.10   dashed: $\\phi$ = 5/N\ndotted: $\\phi$ = 0.10, shuffled each collision time", title_fontsize=7)
+    ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, 0.80),
+              title="solid: $\\phi$ = 0.10\ndashed: $\\phi$ = 5/N\ndotted: $\\phi$ = 0.10, shuffled", title_fontsize=7)
     fig.tight_layout()
     fig.savefig(f"{FIGS}/fig3_extinction_vs_N.png")
     print("saved fig3_extinction_vs_N.png")
