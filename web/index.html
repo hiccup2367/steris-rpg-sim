@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steric RPS gas simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a lab instrument, calm and exact, numbers first
+   IDEA: a bench apparatus: the gas chamber with its gauges and chart recorders
+   PICTURE: the live hard-disk chamber, each disk showing its reaction site
+   COLOUR and TYPE: stone ground, white panels, black ink, species blue/orange/aqua; Schibsted Grotesk
+   LAYOUT: chamber + controls first screen, recorders below, theory table, results */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#221f1c);--ink:light-dark(#111,#eeeae4);--ink2:light-dark(#5d5a55,#a9a49c);--rule:light-dark(#d4d0c9,#3a3632);--acc:light-dark(#c8371e,#e2583f);--R:light-dark(#257de0,#338ced);--P:light-dark(#f47230,#e76624);--S:light-dark(#00b894,#00a888)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header.band{padding-bottom:8px}
+header h1{font-size:clamp(28px,4vw,44px);font-weight:700}
+header p{max-width:70ch;color:var(--ink2);margin:.5em 0 0}
+.tabs{display:flex;gap:6px;margin-top:16px;flex-wrap:wrap}
+.tabs a{padding:10px 16px;border-radius:8px;text-decoration:none;color:var(--ink);background:transparent;border:1px solid var(--rule);font-weight:500;min-height:44px;display:inline-flex;align-items:center}
+.tabs a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<header class="band"><div class="wrap">
+  <h1>Rock, paper, scissors gas with asymmetric steric rules</h1>
+  <p>Hard disks collide elastically in a periodic box. A collision converts the prey only if the attacker's geometry is right: rock may need to hit head-on while paper can hit anywhere. Same event-driven algorithm as the Python package, running live in your browser.</p>
+  <nav class="tabs"><a href="#sim" id="tab-sim">Simulator</a><a href="#results" id="tab-res">Research results</a></nav>
+</div></header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:14px}
+.card h2{font-size:17px;font-weight:700;margin-bottom:8px}
+.chamber{position:relative;aspect-ratio:1/1;width:100%}
+.chamber canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button,select,input[type=number]{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);padding:0 14px}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.counts div{border-left:5px solid;padding:2px 10px}
+.counts b{display:block;font-size:24px}
+.counts span{font-size:13px;color:var(--ink2)}
+#banner{margin-top:10px;font-weight:700;color:var(--acc);min-height:1.5em}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px}
+.ctl label{display:flex;flex-direction:column;font-size:13px;color:var(--ink2);gap:2px}
+.ctl label output{color:var(--ink);font-weight:500;font-size:15px}
+.ctl .full{grid-column:1/-1}
+input[type=range]{width:100%;height:28px;accent-color:var(--ink)}
+.sp{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:6px 10px;align-items:center;margin-top:6px}
+.sp .dot{width:14px;height:14px;border-radius:50%}
+.sp .hd{font-size:12px;color:var(--ink2)}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.presets button{font-size:14px;padding:0 10px}
+.note{font-size:13px;color:var(--ink2);margin:8px 0 0}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main id="sim" class="band" style="padding-top:8px"><div class="wrap">
+ <div class="grid">
+  <section class="card">
+   <h2>Chamber</h2>
+   <div class="chamber"><canvas id="gas" aria-label="Simulated gas of rock, paper and scissors disks"></canvas></div>
+   <div class="counts">
+    <div style="border-color:var(--R)"><span>Rock</span><b id="cR" class="num">0</b><span id="fR" class="num"></span></div>
+    <div style="border-color:var(--P)"><span>Paper</span><b id="cP" class="num">0</b><span id="fP" class="num"></span></div>
+    <div style="border-color:var(--S)"><span>Scissors</span><b id="cS" class="num">0</b><span id="fS" class="num"></span></div>
+   </div>
+   <div class="bar">
+    <button id="run" class="primary">Run</button>
+    <button id="reset">Reset</button>
+    <label style="display:flex;align-items:center;gap:8px;font-size:14px">Speed
+     <input id="speed" type="range" min="0" max="100" value="50" aria-label="Simulation speed" style="width:140px"></label>
+    <span id="clock" class="num" style="color:var(--ink2);font-size:14px"></span>
+   </div>
+   <div id="banner" role="status"></div>
+  </section>
+
+  <section class="card">
+   <h2>Setup</h2>
+   <div class="presets" id="presets"></div>
+   <div class="ctl">
+    <label>Particles N <output id="oN"></output><input id="N" type="range" min="60" max="3000" step="30"></label>
+    <label>Packing fraction φ <output id="oPhi"></output><input id="phi" type="range" min="0.01" max="0.5" step="0.01"></label>
+    <label>Steric criterion
+     <select id="crit"><option value="site">Reaction site faces the prey</option><option value="impact">Impact angle (approach direction)</option></select></label>
+    <label>Site rotation
+     <select id="rot"><option value="free">Free thermal rotation</option><option value="frozen">Frozen</option><option value="diffusive">Rotational diffusion</option><option value="resample">Re-drawn every collision</option></select></label>
+    <label class="full" id="drRow">Rotational diffusion D<sub>r</sub> <output id="oDr"></output><input id="Dr" type="range" min="0" max="1" step="0.01"></label>
+   </div>
+   <div class="sp" id="spRows">
+    <span></span><span class="hd" id="angHd">Half-angle of reaction cone</span><span class="hd">Activation energy E<sub>a</sub>/kT</span>
+   </div>
+   <p class="note" id="critNote"></p>
+   <div class="bar"><label style="display:flex;align-items:center;gap:8px;font-size:14px">Seed <input id="seed" type="number" value="1" min="0" style="width:90px"></label>
+   <label style="display:flex;align-items:center;gap:8px;font-size:14px">Start at <select id="start"><option value="equal">Equal thirds</option><option value="xstar">Steric fixed point x*</option></select></label></div>
+  </section>
+ </div>
+</div></main>
+
+<style>
+.rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.fig{position:relative;min-height:240px}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin-top:6px}
+.leg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
+.leg i.d{border-top-style:dashed}
+@media(max-width:860px){.rec{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+ <div class="rec">
+  <div class="card"><h2>Species fractions vs mean-field rate equations</h2><div class="fig"><canvas id="ts"></canvas></div>
+   <div class="leg"><span><i style="border-color:var(--ink2)"></i>gas</span><span><i class="d" style="border-color:var(--ink2)"></i>rate equations</span><span><i style="border-color:var(--ink2);border-top-style:dotted"></i>steric fixed point x*</span></div></div>
+  <div class="card"><h2>Composition simplex</h2><div class="fig" style="min-height:280px"><canvas id="simp"></canvas></div>
+   <div class="leg"><span><i style="border-color:var(--ink)"></i>gas trajectory</span><span><i class="d" style="border-color:var(--acc)"></i>mean-field orbit</span><span>● x*, ○ (1/3, 1/3, 1/3)</span></div></div>
+  <div class="card"><h2>Steric-weighted H (conserved by mean field)</h2><div class="fig" style="min-height:200px"><canvas id="hs"></canvas></div>
+   <p class="note">H = Σ x*<sub>i</sub> ln(x<sub>i</sub>/x*<sub>i</sub>) with x*<sub>i</sub> ∝ σ of species i's prey. It only moves through finite-N noise.</p></div>
+  <div class="card"><h2>Naive ln(r·p·s), conserved only for symmetric sterics</h2><div class="fig" style="min-height:200px"><canvas id="hn"></canvas></div>
+   <p class="note">With unequal steric factors this swings every cycle even in the rate equations (dashed).</p></div>
+ </div>
+</div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:right}
+th:first-child,td:first-child{text-align:left}
+thead th{font-size:13px;color:var(--ink2);font-weight:500}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;white-space:normal;color:var(--ink2)}.stack td:empty{display:none}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+ <div class="card">
+  <h2>Kinetic theory check, live</h2>
+  <table class="stack"><thead><tr><th>Quantity</th><th>Rock</th><th>Paper</th><th>Scissors</th></tr></thead><tbody id="tbl"></tbody></table>
+  <p class="note" id="glob"></p>
+  <p class="note">σ is measured per attacker as conversions per attacker-prey collision. K<sub>eff</sub> divides conversions by the time integral of n<sub>attacker</sub>·n<sub>prey</sub>, so it includes any mixing deficit; values below 1 in a dense gas are real correlations, not errors.</p>
+ </div>
+</div></section>
+
+<style>
+#results h2.big{font-size:clamp(24px,3vw,34px);margin-bottom:10px}
+.finds{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:14px 0 20px}
+.finds div{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:14px}
+.finds b{display:block;font-size:17px;margin-bottom:4px}
+figure{margin:0 0 22px;background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px}
+figure img{width:100%;height:auto;display:block}
+figcaption{color:#333;font-size:14px;margin-top:8px;max-width:95ch}
+</style>
+<section id="results" class="band" hidden><div class="wrap">
+ <h2 class="big">What the full simulations show</h2>
+ <p style="max-width:75ch">Numbers below come from the Python package (exact event-driven hard disks plus an exact well-mixed Gillespie reference), in time units of collisions per particle. The headline asymmetric case is rock with a 30° half-cone (σ = 1/6), paper with any contact (σ = 1) and scissors with a 90° half-cone (σ = 1/2).</p>
+ <div class="finds" id="finds"></div>
+ <div id="figs"></div>
+</div></section>
+
+<script>
+{
+// ---------------- utilities
+const $ = id => document.getElementById(id);
+// canvas cannot parse light-dark(), so resolve each token through a probe element
+const probe = document.createElement("span"); probe.style.display = "none"; document.body.appendChild(probe);
+const cssCache = {}; let cssKey = "";
+const css = n => { const k = document.documentElement.dataset.theme + matchMedia("(prefers-color-scheme: dark)").matches;
+  if (k !== cssKey) { cssKey = k; for (const x in cssCache) delete cssCache[x]; }
+  if (!(n in cssCache)) { probe.style.color = `var(${n})`; cssCache[n] = getComputedStyle(probe).color; }
+  return cssCache[n]; };
+function rng(seed){let a=seed>>>0||1;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let R = rng(1);
+function gauss(){let u=0,v=0;while(u===0)u=R();v=R();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const PREY=[2,0,1], PRED=[1,2,0], NAMES=["Rock","Paper","Scissors"];
+
+// ---------------- theory (mirrors rpsgas/theory.py)
+function erfc(x){const t=1/(1+0.5*Math.abs(x));const y=t*Math.exp(-x*x-1.26551223+t*(1.00002368+t*(0.37409196+t*(0.09678418+t*(-0.18628806+t*(0.27886807+t*(-1.13520398+t*(1.48851587+t*(-0.82215223+t*0.17087277)))))))));return x>=0?y:2-y}
+const Q32 = x => erfc(Math.sqrt(x)) + 2*Math.sqrt(x/Math.PI)*Math.exp(-x);
+function sigmaOf(crit, ang, Ea){
+  if(crit==="site") return Math.min(ang,Math.PI)/Math.PI*Math.exp(-Ea);
+  const a=Math.min(ang,Math.PI/2), xm=Math.sin(a);
+  if(Ea<=0) return xm;
+  const n=400; let s=0; for(let k=0;k<=n;k++){const x=xm*k/n; const w=(k===0||k===n)?1:(k%2?4:2); s+=w*Q32(Ea/Math.max(1-x*x,1e-12));}
+  return s*xm/(3*n);
+}
+const chi = phi => (1-7*phi/16)/((1-phi)**2);
+function fixedPoint(K){const w=[K[2],K[0],K[1]];const s=w[0]+w[1]+w[2];return w.map(v=>v/s)}
+function Hst(x,xs){let h=0;for(let i=0;i<3;i++)h+=xs[i]*Math.log(x[i]/xs[i]);return h}
+
+// ---------------- state
+const P = {N:900, phi:0.08, crit:"site", rot:"free", Dr:0.1, ang:[30,180,90], Ea:[0,0,0], seed:1, start:"equal"};
+let S=null, running=false;
+
+function build(){
+  R = rng(P.seed*7919+11);
+  const N=P.N, d=1, L=Math.sqrt(N*Math.PI/(4*P.phi));
+  const n=N/(L*L), w0=Math.max(1,Math.sqrt(2/n));
+  const M=Math.max(3,Math.floor(L/w0)), w=L/M;
+  const s={N,L,M,w,t:0,t0:0,d2:1};
+  s.px=new Float64Array(N);s.py=new Float64Array(N);s.vx=new Float64Array(N);s.vy=new Float64Array(N);
+  s.tr=new Float64Array(N);s.th=new Float64Array(N);s.om=new Float64Array(N);
+  s.sp=new Int32Array(N);s.cell=new Int32Array(N);s.head=new Int32Array(M*M).fill(-1);s.nx=new Int32Array(N).fill(-1);s.pv=new Int32Array(N).fill(-1);
+  s.et=new Float64Array(N).fill(1e300);s.ep=new Int32Array(N).fill(-100);s.ec=new Int32Array(N);s.cnt=new Int32Array(N);
+  let Pw=1;while(Pw<N)Pw<<=1;s.Pw=Pw;s.tree=new Int32Array(2*Pw).fill(-1);
+  // lattice
+  const side=Math.ceil(Math.sqrt(N)), a=L/side;
+  const idx=[...Array(side*side).keys()];for(let i=idx.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
+  let mx=0,my=0;
+  for(let i=0;i<N;i++){s.px[i]=(idx[i]%side+0.5)*a;s.py[i]=(Math.floor(idx[i]/side)+0.5)*a;s.vx[i]=gauss();s.vy[i]=gauss();mx+=s.vx[i];my+=s.vy[i];s.th[i]=2*Math.PI*R()}
+  mx/=N;my/=N;let ke=0;for(let i=0;i<N;i++){s.vx[i]-=mx;s.vy[i]-=my;ke+=0.5*(s.vx[i]**2+s.vy[i]**2)}
+  const f=Math.sqrt(N/ke);for(let i=0;i<N;i++){s.vx[i]*=f;s.vy[i]*=f}
+  const I=1/8;for(let i=0;i<N;i++)s.om[i]=P.rot==="free"?gauss()*Math.sqrt(1/I):0;
+  s.Dr=(P.rot==="diffusive"||P.rot==="free")&&P.rot!=="free"?P.Dr:(P.rot==="free"?0:0);
+  if(P.rot==="diffusive")s.Dr=P.Dr;
+  s.resample=P.rot==="resample";
+  // theory
+  const rad=P.ang.map(v=>v*Math.PI/180);
+  s.sig=[0,1,2].map(i=>sigmaOf(P.crit,rad[i],P.Ea[i]));
+  s.phi=P.phi; s.z=2*chi(P.phi)*Math.sqrt(Math.PI)/(L*L); s.unit=s.z*(N-1);
+  s.K=s.sig.map(v=>v); // in units of collisions per particle
+  s.xs=fixedPoint(s.K);
+  s.cosh=rad.map(v=>P.crit==="impact"?Math.cos(Math.min(v,Math.PI/2)):(v>=Math.PI-1e-9?-2:Math.cos(v)));
+  s.Ea=P.Ea.slice();
+  // species
+  let n0;
+  if(P.start==="xstar"){n0=s.xs.map(v=>Math.floor(v*N));let r=N-n0[0]-n0[1]-n0[2];const fr=s.xs.map((v,i)=>v*N-n0[i]);while(r-->0){const k=fr.indexOf(Math.max(...fr));n0[k]++;fr[k]=-1}}
+  else{n0=[Math.floor(N/3),Math.floor(N/3),Math.floor(N/3)];for(let k=0;k<N-n0[0]*3;k++)n0[k]++}
+  const lab=[];n0.forEach((c,k)=>{for(let j=0;j<c;j++)lab.push(k)});for(let i=N-1;i>0;i--){const j=Math.floor(R()*(i+1));[lab[i],lab[j]]=[lab[j],lab[i]]}
+  for(let i=0;i<N;i++)s.sp[i]=lab[i];
+  s.ns=n0.slice(); s.n0=n0.slice();
+  for(let i=0;i<N;i++){const cx=Math.min(Math.floor(s.px[i]/w),M-1),cy=Math.min(Math.floor(s.py[i]/w),M-1);cellIns(s,i,cy*M+cx)}
+  for(let k=0;k<Pw;k++)s.tree[Pw+k]=k<N?k:-1;
+  for(let nd=Pw-1;nd>=1;nd--)treeFix(s,nd);
+  for(let i=0;i<N;i++)predict(s,i);
+  s.react=false; s.stats={coll:0,att:[0,0,0],suc:[0,0,0]}; s.integ=[0,0,0]; s.tl=0;
+  s.hist=[]; s.ode=null; s.dead=-1; s.tdead=0; s.win=-1; s.avg=[0,0,0]; s.avgT=0;
+  S=s;
+  // equilibrate 2 collisions per particle without chemistry, then start the clock
+  advanceTo(s, 2/s.unit, 1e9);
+  s.t0=s.t; s.tl=s.t; s.react=true; s.stats={coll:0,att:[0,0,0],suc:[0,0,0]};
+  s.ode={t:0,y:n0.map(v=>Math.log(v/N))};
+  record();
+}
+
+// ---------------- engine (same algorithm as rpsgas/edmd.py)
+function cellIns(s,i,c){s.cell[i]=c;s.pv[i]=-1;s.nx[i]=s.head[c];if(s.head[c]>=0)s.pv[s.head[c]]=i;s.head[c]=i}
+function cellRem(s,i){const c=s.cell[i];if(s.pv[i]>=0)s.nx[s.pv[i]]=s.nx[i];else s.head[c]=s.nx[i];if(s.nx[i]>=0)s.pv[s.nx[i]]=s.pv[i];s.nx[i]=-1;s.pv[i]=-1}
+function treeFix(s,nd){const a=s.tree[2*nd],b=s.tree[2*nd+1];s.tree[nd]=a<0?b:(b<0?a:(s.et[a]<=s.et[b]?a:b))}
+function treeUp(s,i){let nd=(s.Pw+i)>>1;while(nd>=1){treeFix(s,nd);nd>>=1}}
+function adv(s,i,t){const dt=t-s.tr[i];if(dt!==0){s.px[i]+=s.vx[i]*dt;s.py[i]+=s.vy[i]*dt;s.th[i]+=s.om[i]*dt;if(s.Dr>0)s.th[i]+=Math.sqrt(2*s.Dr*dt)*gauss();s.tr[i]=t}}
+function pairT(s,i,j,t){const L=s.L;let dx=(s.px[j]+s.vx[j]*(t-s.tr[j]))-(s.px[i]+s.vx[i]*(t-s.tr[i]));let dy=(s.py[j]+s.vy[j]*(t-s.tr[j]))-(s.py[i]+s.vy[i]*(t-s.tr[i]));
+  dx-=L*Math.floor(dx/L+0.5);dy-=L*Math.floor(dy/L+0.5);const dvx=s.vx[j]-s.vx[i],dvy=s.vy[j]-s.vy[i];const b=dx*dvx+dy*dvy;if(b>=0)return 1e300;
+  const v2=dvx*dvx+dvy*dvy,r2=dx*dx+dy*dy,disc=b*b-v2*(r2-1);if(disc<=0)return 1e300;let dt=(r2-1)/(-b+Math.sqrt(disc));if(dt<0)dt=0;return t+dt}
+function predict(s,i){const t=s.t,M=s.M,w=s.w,c=s.cell[i],cx=c%M,cy=(c/M)|0,dt=t-s.tr[i];const x=s.px[i]+s.vx[i]*dt,y=s.py[i]+s.vy[i]*dt;
+  let best=1e300,kind=-100,tc;
+  if(s.vx[i]>0){tc=((cx+1)*w-x)/s.vx[i];if(tc<best){best=tc;kind=-1}}else if(s.vx[i]<0){tc=(cx*w-x)/s.vx[i];if(tc<best){best=tc;kind=-2}}
+  if(s.vy[i]>0){tc=((cy+1)*w-y)/s.vy[i];if(tc<best){best=tc;kind=-3}}else if(s.vy[i]<0){tc=(cy*w-y)/s.vy[i];if(tc<best){best=tc;kind=-4}}
+  if(best<0)best=0;best+=t;let pc=0;
+  for(let ox=-1;ox<=1;ox++){const nx=(cx+ox+M)%M;for(let oy=-1;oy<=1;oy++){const ny=(cy+oy+M)%M;let j=s.head[ny*M+nx];while(j>=0){if(j!==i){tc=pairT(s,i,j,t);if(tc<best){best=tc;kind=j;pc=s.cnt[j]}}j=s.nx[j]}}}
+  s.et[i]=best;s.ep[i]=kind;s.ec[i]=pc;treeUp(s,i)}
+function collide(s,i,j){const t=s.t,L=s.L;adv(s,i,t);adv(s,j,t);let dx=s.px[j]-s.px[i],dy=s.py[j]-s.py[i];dx-=L*Math.floor(dx/L+0.5);dy-=L*Math.floor(dy/L+0.5);
+  const r=Math.hypot(dx,dy),nx=dx/r,ny=dy/r;const gn=(s.vx[i]-s.vx[j])*nx+(s.vy[i]-s.vy[j])*ny;
+  const si=s.sp[i],sj=s.sp[j];
+  if(s.react&&si!==sj){let a,b,sa,ux,uy;if(PREY[si]===sj){a=i;b=j;sa=si;ux=nx;uy=ny}else{a=j;b=i;sa=sj;ux=-nx;uy=-ny}
+    s.stats.att[sa]++;let ca;
+    if(P.crit==="site")ca=Math.cos(s.th[a])*ux+Math.sin(s.th[a])*uy;
+    else{const gx=s.vx[a]-s.vx[b],gy=s.vy[a]-s.vy[b];ca=(gx*ux+gy*uy)/Math.hypot(gx,gy)}
+    if(ca>=s.cosh[sa]&&0.25*gn*gn>=s.Ea[sa]){
+      for(let k=0;k<3;k++)s.integ[k]+=s.ns[k]*s.ns[PREY[k]]*(t-s.tl);s.tl=t;
+      s.stats.suc[sa]++;const sb=s.sp[b];s.sp[b]=sa;s.ns[sa]++;s.ns[sb]--;
+      if(s.ns[sb]===0&&s.dead<0){s.dead=sb;s.tdead=(t-s.t0)*s.unit}
+      if(s.win<0){let nz=0,wn=-1;for(let k=0;k<3;k++)if(s.ns[k]>0){nz++;wn=k}if(nz===1)s.win=wn}}}
+  s.vx[i]-=gn*nx;s.vy[i]-=gn*ny;s.vx[j]+=gn*nx;s.vy[j]+=gn*ny;
+  if(s.resample){s.th[i]=2*Math.PI*R();s.th[j]=2*Math.PI*R()}
+  s.cnt[i]++;s.cnt[j]++;s.stats.coll++;predict(s,i);predict(s,j)}
+function advanceTo(s,tEnd,budget){let ev=0;
+  while(ev<budget){const i=s.tree[1],te=s.et[i];if(te>tEnd){s.t=tEnd;return true}s.t=te;ev++;const j=s.ep[i];
+    if(j>=0){if(s.cnt[j]!==s.ec[i]){predict(s,i);continue}collide(s,i,j)}
+    else if(j===-100){s.t=tEnd;return true}
+    else{adv(s,i,s.t);const M=s.M,L=s.L;let c=s.cell[i],cx=c%M,cy=(c/M)|0;
+      if(j===-1){cx++;if(cx===M){cx=0;s.px[i]-=L}}else if(j===-2){cx--;if(cx<0){cx=M-1;s.px[i]+=L}}
+      else if(j===-3){cy++;if(cy===M){cy=0;s.py[i]-=L}}else{cy--;if(cy<0){cy=M-1;s.py[i]+=L}}
+      cellRem(s,i);cellIns(s,i,cy*M+cx);predict(s,i)}}
+  return false}
+
+// ---------------- rate equations (log coordinates, RK4)
+function odeTo(tau){const o=S.ode,K=S.K;const f=y=>{const x=y.map(Math.exp);return[0,1,2].map(i=>K[i]*x[PREY[i]]-K[PRED[i]]*x[PRED[i]])};
+  while(o.t<tau-1e-12){const h=Math.min(0.02,tau-o.t);const k1=f(o.y),k2=f(o.y.map((v,i)=>v+h/2*k1[i])),k3=f(o.y.map((v,i)=>v+h/2*k2[i])),k4=f(o.y.map((v,i)=>v+h*k3[i]));
+    o.y=o.y.map((v,i)=>v+h/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]));o.t+=h}return o.y.map(Math.exp)}
+
+function record(){const s=S,tau=(s.t-s.t0)*s.unit,x=s.ns.map(v=>v/s.N),xo=odeTo(tau);
+  if(s.hist.length){const dt=tau-s.hist[s.hist.length-1].tau;if(s.ns.every(v=>v>0)){for(let k=0;k<3;k++)s.avg[k]+=x[k]*dt;s.avgT+=dt}}
+  s.hist.push({tau,x,xo});if(s.hist.length>6000)s.hist.splice(0,s.hist.length-6000)}
+
+// ---------------- drawing
+function fit(cv){const r=cv.getBoundingClientRect(),dp=Math.min(2,window.devicePixelRatio||1);const W=Math.max(10,Math.round(r.width*dp)),H=Math.max(10,Math.round(r.height*dp));if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}const c=cv.getContext("2d");c.setTransform(dp,0,0,dp,0,0);return[c,r.width,r.height]}
+function cols(){return[css("--R"),css("--P"),css("--S")]}
+function drawGas(){const [c,W,H]=fit($("gas")),s=S,sc=W/s.L,C=cols();c.fillStyle=css("--bg");c.fillRect(0,0,W,H);
+  const r=Math.max(0.8,0.5*sc),showSite=r>=3&&P.crit==="site";
+  for(let i=0;i<s.N;i++){const dt=s.t-s.tr[i];let x=s.px[i]+s.vx[i]*dt,y=s.py[i]+s.vy[i]*dt;x-=s.L*Math.floor(x/s.L);y-=s.L*Math.floor(y/s.L);
+    c.fillStyle=C[s.sp[i]];c.beginPath();c.arc(x*sc,y*sc,r,0,6.2832);c.fill();
+    if(showSite&&P.ang[s.sp[i]]<180){const th=s.th[i]+s.om[i]*dt,a=P.ang[s.sp[i]]*Math.PI/180;c.fillStyle="rgba(0,0,0,.45)";c.beginPath();c.moveTo(x*sc,y*sc);c.arc(x*sc,y*sc,r,th-a,th+a);c.closePath();c.fill()}}}
+function axes(c,W,H,pad,y0,y1,t1,ylab){c.strokeStyle=css("--rule");c.fillStyle=css("--ink2");c.lineWidth=1;c.font="12px Schibsted Grotesk, sans-serif";
+  for(let k=0;k<=4;k++){const v=y0+(y1-y0)*k/4,yy=pad.t+(H-pad.t-pad.b)*(1-k/4);c.beginPath();c.moveTo(pad.l,yy);c.lineTo(W-pad.r,yy);c.stroke();c.fillText((Math.abs(v)<10?v.toFixed(2):v.toFixed(0)),4,yy+4)}
+  c.fillText(`collisions per particle (now ${t1.toFixed(1)})`,pad.l,H-6)}
+function series(c,W,H,pad,pts,t0,t1,y0,y1,col,dash){c.strokeStyle=col;c.lineWidth=2;c.setLineDash(dash||[]);c.beginPath();let first=true;
+  for(const [t,v] of pts){if(!isFinite(v))continue;const X=pad.l+(W-pad.l-pad.r)*(t-t0)/Math.max(t1-t0,1e-9),Y=pad.t+(H-pad.t-pad.b)*(1-(v-y0)/(y1-y0));if(first){c.moveTo(X,Y);first=false}else c.lineTo(X,Y)}c.stroke();c.setLineDash([])}
+function drawTS(){const [c,W,H]=fit($("ts")),h=S.hist,C=cols(),pad={l:40,r:10,t:8,b:24};c.clearRect(0,0,W,H);if(h.length<2)return;
+  const t1=h[h.length-1].tau,t0=Math.max(0,t1-Math.max(60,t1*0.6)),vis=h.filter(p=>p.tau>=t0);axes(c,W,H,pad,0,1,t1);
+  for(let k=0;k<3;k++){const Y=pad.t+(H-pad.t-pad.b)*(1-S.xs[k]);c.strokeStyle=C[k];c.lineWidth=1;c.setLineDash([2,3]);c.beginPath();c.moveTo(pad.l,Y);c.lineTo(W-pad.r,Y);c.stroke();c.setLineDash([]);
+    series(c,W,H,pad,vis.map(p=>[p.tau,p.xo[k]]),t0,t1,0,1,C[k],[6,4]);series(c,W,H,pad,vis.map(p=>[p.tau,p.x[k]]),t0,t1,0,1,C[k])}}
+function drawH(id,fn){const [c,W,H]=fit($(id)),h=S.hist,pad={l:44,r:10,t:8,b:24};c.clearRect(0,0,W,H);if(h.length<2)return;
+  const t1=h[h.length-1].tau,t0=Math.max(0,t1-Math.max(60,t1*0.6)),vis=h.filter(p=>p.tau>=t0);
+  const g=vis.map(p=>[p.tau,fn(p.x)]),o=vis.map(p=>[p.tau,fn(p.xo)]);const all=g.concat(o).map(p=>p[1]).filter(isFinite);if(!all.length)return;
+  let y0=Math.min(...all),y1=Math.max(...all);if(y1-y0<0.02){const m=(y0+y1)/2;y0=m-0.01;y1=m+0.01}const pd=(y1-y0)*0.08;y0-=pd;y1+=pd;
+  axes(c,W,H,pad,y0,y1,t1);series(c,W,H,pad,o,t0,t1,y0,y1,css("--acc"),[6,4]);series(c,W,H,pad,g,t0,t1,y0,y1,css("--ink"))}
+function drawSimp(){const [c,W,H]=fit($("simp")),C=cols();c.clearRect(0,0,W,H);const side=Math.min(W-40,(H-40)/0.866),ox=(W-side)/2,oy=H-22;
+  const V=[[ox,oy],[ox+side,oy],[ox+side/2,oy-side*0.866]];const pt=x=>[x[0]*V[0][0]+x[1]*V[1][0]+x[2]*V[2][0],x[0]*V[0][1]+x[1]*V[1][1]+x[2]*V[2][1]];
+  c.strokeStyle=css("--rule");c.lineWidth=1.5;c.beginPath();c.moveTo(...V[0]);c.lineTo(...V[1]);c.lineTo(...V[2]);c.closePath();c.stroke();
+  c.font="13px Schibsted Grotesk, sans-serif";["Rock","Paper","Scissors"].forEach((n,k)=>{c.fillStyle=C[k];const [x,y]=V[k];c.fillText(n,k===0?x:(k===1?x-c.measureText(n).width:x-c.measureText(n).width/2),k===2?y-6:y+16)});
+  const h=S.hist;const line=(arr,col,dash)=>{c.strokeStyle=col;c.lineWidth=1.6;c.setLineDash(dash||[]);c.beginPath();arr.forEach((x,i)=>{const [X,Y]=pt(x);i?c.lineTo(X,Y):c.moveTo(X,Y)});c.stroke();c.setLineDash([])};
+  line(h.slice(-1500).map(p=>p.xo),css("--acc"),[5,4]);line(h.slice(-1500).map(p=>p.x),css("--ink"));
+  let [X,Y]=pt(S.xs);c.fillStyle=css("--acc");c.beginPath();c.arc(X,Y,5,0,6.28);c.fill();[X,Y]=pt([1/3,1/3,1/3]);c.strokeStyle=css("--ink2");c.beginPath();c.arc(X,Y,5,0,6.28);c.stroke()}
+
+function fmt(v,d=3){return isFinite(v)?v.toFixed(d):"n/a"}
+function panel(){const s=S,tau=(s.t-s.t0)*s.unit;["R","P","S"].forEach((k,i)=>{$("c"+k).textContent=s.ns[i];$("f"+k).textContent=(100*s.ns[i]/s.N).toFixed(1)+"%"});
+  $("clock").textContent=`t = ${tau.toFixed(1)} collisions per particle`;
+  const meas=[0,1,2].map(i=>s.stats.att[i]?s.stats.suc[i]/s.stats.att[i]:NaN);
+  const integ=s.integ.map((v,k)=>v+s.ns[k]*s.ns[PREY[k]]*(s.t-s.tl));
+  const Keff=[0,1,2].map(i=>integ[i]>0?s.stats.suc[i]*(s.N-1)/(integ[i]*s.unit)/s.K[i]:NaN);
+  const avg=s.avg.map(v=>s.avgT>0?v/s.avgT:NaN);
+  const rows=[["Steric factor σ, theory",s.sig.map(v=>fmt(v))],["Steric factor σ, measured",meas.map(v=>fmt(v))],["Attempts (attacker-prey collisions)",s.stats.att.map(String)],
+    ["K_eff / K mean-field",Keff.map(v=>fmt(v))],["Fixed point x* (theory)",s.xs.map(v=>fmt(v))],["Time-averaged fraction (gas)",avg.map(v=>fmt(v))]];
+  $("tbl").innerHTML=rows.map(r=>`<tr><td>${r[0]}</td>${r[1].map((v,k)=>`<td class="num" data-l="${NAMES[k]}">${v}</td>`).join("")}</tr>`).join("");
+  const zm=s.stats.coll/(0.5*s.N*(s.N-1)*Math.max(s.t-s.t0,1e-9));
+  $("glob").textContent=`Box ${s.L.toFixed(1)} diameters, φ = ${s.phi.toFixed(3)}. Collision rate per pair: measured ${zm.toExponential(3)}, Enskog theory ${s.z.toExponential(3)} (ratio ${fmt(zm/s.z)}). Total collisions ${s.stats.coll.toLocaleString()}.`;
+  let msg="";if(s.dead>=0){msg=`${NAMES[s.dead]} went extinct at t = ${s.tdead.toFixed(1)}. `+(s.win>=0?`${NAMES[s.win]} is the sole survivor.`:`${NAMES[PREY[s.dead]]} will take over.`)}$("banner").textContent=msg}
+function drawAll(){drawGas();drawTS();drawH("hs",x=>Hst(x,S.xs));drawH("hn",x=>Math.log(x[0]*x[1]*x[2]));drawSimp();panel()}
+
+// ---------------- loop
+let last=0;
+function frame(ts){if(!running)return;const sp=$("speed").value/100;const dtau=0.1*Math.pow(10,2.6*sp)/60*Math.min(4,Math.max(1,(ts-last)/16.7));last=ts;
+  const s=S;const tauNow=(s.t-s.t0)*s.unit;const tEnd=s.t0+(tauNow+dtau)/s.unit;const t0=performance.now();
+  let done=false;while(!done&&performance.now()-t0<24){done=advanceTo(s,Math.min(tEnd,s.t+(tEnd-s.t)),200000)}
+  record();drawAll();if(s.win>=0){running=false;$("run").textContent="Run"}else requestAnimationFrame(frame)}
+$("run").onclick=()=>{running=!running;$("run").textContent=running?"Pause":"Run";if(running){last=performance.now();requestAnimationFrame(frame)}};
+$("reset").onclick=()=>{running=false;$("run").textContent="Run";build();drawAll()};
+
+// ---------------- controls
+const sp=$("spRows");["R","P","S"].forEach((k,i)=>{sp.insertAdjacentHTML("beforeend",`<span class="dot" style="background:var(--${k})" title="${NAMES[i]}"></span>
+ <label style="font-size:13px;color:var(--ink2)"><output id="oa${i}"></output><input id="a${i}" type="range" min="2" max="180" step="1" aria-label="${NAMES[i]} half-angle"></label>
+ <label style="font-size:13px;color:var(--ink2)"><output id="oe${i}"></output><input id="e${i}" type="range" min="0" max="3" step="0.1" aria-label="${NAMES[i]} activation energy"></label>`)});
+function syncUI(){$("N").value=P.N;$("phi").value=P.phi;$("crit").value=P.crit;$("rot").value=P.rot;$("Dr").value=P.Dr;$("seed").value=P.seed;$("start").value=P.start;
+  for(let i=0;i<3;i++){$("a"+i).max=P.crit==="impact"?90:180;$("a"+i).value=P.ang[i];$("e"+i).value=P.Ea[i]}labels()}
+function labels(){$("oN").textContent=P.N;$("oPhi").textContent=P.phi.toFixed(2);$("oDr").textContent=P.Dr.toFixed(2);$("drRow").style.display=P.rot==="diffusive"?"":"none";
+  for(let i=0;i<3;i++){const a=Math.min(P.ang[i],P.crit==="impact"?90:180);$("oa"+i).textContent=`${NAMES[i]}: ${a}°`;$("oe"+i).textContent=P.Ea[i].toFixed(1)}
+  $("angHd").textContent=P.crit==="site"?"Half-angle of reaction cone":"Max angle between approach and line of centres";
+  const sig=[0,1,2].map(i=>sigmaOf(P.crit,Math.min(P.ang[i],P.crit==="impact"?90:180)*Math.PI/180,P.Ea[i]));
+  $("critNote").textContent=(P.crit==="site"?"Site rule: σ = (α/π)·exp(−Ea/kT). ":"Impact rule: σ = ∫ Q(3/2, Ea/(kT(1−x²))) dx up to sin φ, which is sin φ with no barrier. ")+`Steric factors now: rock ${sig[0].toFixed(3)}, paper ${sig[1].toFixed(3)}, scissors ${sig[2].toFixed(3)}. The weakest attacker sets which species dominates.`}
+function bind(id,key,num){$(id).addEventListener("input",e=>{P[key]=num?+e.target.value:e.target.value;if(key==="crit")syncUI();labels()});$(id).addEventListener("change",()=>$("reset").onclick())}
+bind("N","N",1);bind("phi","phi",1);bind("crit","crit");bind("rot","rot");bind("Dr","Dr",1);bind("seed","seed",1);bind("start","start");
+for(let i=0;i<3;i++){$("a"+i).addEventListener("input",e=>{P.ang[i]=+e.target.value;labels()});$("e"+i).addEventListener("input",e=>{P.Ea[i]=+e.target.value;labels()});
+  $("a"+i).addEventListener("change",()=>$("reset").onclick());$("e"+i).addEventListener("change",()=>$("reset").onclick())}
+const PRESETS=[["Symmetric",{N:900,phi:0.08,crit:"site",rot:"free",ang:[180,180,180],Ea:[0,0,0],start:"equal"}],
+ ["Rock head-on (headline)",{N:900,phi:0.05,crit:"site",rot:"free",ang:[30,180,90],Ea:[0,0,0],start:"equal"}],
+ ["Impact angles + barrier",{N:900,phi:0.05,crit:"impact",rot:"free",ang:[20,90,45],Ea:[0.5,0,1],start:"equal"}],
+ ["Dense, frozen sites",{N:600,phi:0.4,crit:"site",rot:"frozen",ang:[30,180,90],Ea:[0,0,0],start:"xstar"}],
+ ["Small N extinction race",{N:150,phi:0.05,crit:"site",rot:"free",ang:[30,180,90],Ea:[0,0,0],start:"xstar"}]];
+$("presets").innerHTML=PRESETS.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join("");
+$("presets").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;Object.assign(P,JSON.parse(JSON.stringify(PRESETS[+b.dataset.i][1])));syncUI();$("reset").onclick()});
+
+// ---------------- results tab
+const FINDS=[
+ ["The conserved quantity changes","Mean field conserves H = Σ x*ᵢ ln xᵢ with x*ᵢ ∝ σ of i's prey. The old ln(r·p·s) swings every cycle, and time averages move from 1/3 to x* (0.30, 0.10, 0.60 here)."],
+ ["Law of the weakest, from geometry","The species with the strictest steric rule wins. With rock head-on only, rock is the sole survivor in essentially every well-mixed run once N ≥ 400."],
+ ["Extinction time still grows like N","Well-mixed T₁ ≈ 0.56N symmetric and ≈ 0.44N asymmetric from x*, or ≈ 0.15N from equal thirds. Orbit-averaged theory gets the drift exactly and the scaling, but its prefactor runs low."],
+ ["The real gas lives longer","At fixed density the hard-disk gas outlives the well-mixed model by a factor that grows with N. Shuffling velocities restores most of the noise; shuffling positions does not. Species run up to 7% hot while growing."],
+ ["Density renormalises σ","With frozen sites, rock's effective rate falls up to 29% at φ = 0.5 from repeated failed hits on caged neighbours; thermal rotation removes most of it below φ = 0.4."]];
+$("finds").innerHTML=FINDS.map(f=>`<div><b>${f[0]}</b>${f[1]}</div>`).join("");
+const FIGS=[["figures/fig1_validation.png","Figure 1. Engine validation. (a) Collision rate per pair against Enskog theory, within 0.6% up to φ = 0.5. (b) Steric factors for the site and impact rules against α/π and sin φ. (c) Activation barriers against the closed forms."],
+ ["figures/fig2_conserved_quantity.png","Figure 2. The conserved quantity. (a) One N = 4000 trajectory against the rate equations. (b) ln(rps) oscillates while the steric-weighted H is flat. (c) Finite-N drift of H against the zero-parameter Ito prediction. (d) Time averages land on the steric fixed point."],
+ ["figures/fig3_extinction_vs_N.png","Figure 3. Extinction. (a) First-extinction time scales with N in the well-mixed limit. (b) Survival probabilities: the weakest attacker wins. (c) The hard-disk gas outlives the well-mixed model by a factor that grows with N."],
+ ["figures/fig4_mechanism_controls.png","Figure 4. Decorrelation controls at N = 1000: which correlations slow the noise-driven drift of H."],
+ ["figures/fig4b_species_temperatures.png","Figure 4b. Species kinetic temperatures oscillate with the population cycle."],
+ ["figures/fig5_dense_steric.png","Figure 5. Dense gases. (a) Mixing deficit with orientations re-drawn. (b) Extra penalty from orientation memory. (c) Resulting shift of the coexistence point."]];
+$("figs").innerHTML=FIGS.map(f=>`<figure><img src="${f[0]}" alt="${f[1]}" loading="lazy"><figcaption>${f[1]}</figcaption></figure>`).join("");
+
+function route(){const res=location.hash==="#results";$("results").hidden=!res;$("sim").hidden=res;document.querySelectorAll(".rec,.card.tbl").forEach(()=>{});
+  document.querySelectorAll("section.band:not(#results)").forEach(el=>el.hidden=res);
+  $("tab-sim").setAttribute("aria-current",res?"false":"page");$("tab-res").setAttribute("aria-current",res?"page":"false");if(!res)drawAll()}
+window.addEventListener("hashchange",route);
+new ResizeObserver(()=>{if(S&&!running)drawAll()}).observe(document.body);
+Object.assign(P,JSON.parse(JSON.stringify(PRESETS[1][1])));syncUI();build();route();
+}
+</script>
+</body>
+</html>
